@@ -1,0 +1,15 @@
+# All dependencies, for running LegalMind locally without Docker.
+# (backend/requirements.txt and frontend/requirements.txt are used by the Docker images.)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+fastapi
+uvicorn
+python-multipart
+pymupdf
+langchain-text-splitters
+sentence-transformers
+chromadb
+groq
+python-dotenv
+streamlit
+requests

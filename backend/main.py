@@ -1,48 +1,140 @@
+"""FastAPI backend: runs the full RAG pipeline."""
+import hashlib
 import os
 import shutil
-from fastapi import FastAPI, UploadFile, File, HTTPException
-from pydantic import BaseModel 
-from ingestion import extract_text_from_pdf, split_into_chunks
-from embeddings import embed_chunks
-from retrieval import store, retrieve
-from llm import get_answer
+import tempfile
+from contextlib import asynccontextmanager
 
-app = FastAPI(title="LegalMind API")
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from pydantic import BaseModel
 
-# Pydantic model for the question request
+import ingestion
+from embeddings import EMBEDDING_DIM, MODEL_NAME, embed_chunks
+from ingestion import CHUNK_OVERLAP, CHUNK_SIZE, CORPUS_DIR, load_documents, process_pdf
+from llm import LLM_MODEL, cited_sources, get_answer, is_not_found
+from retrieval import (TOP_K, delete_document, index_stats, list_documents, retrieve,
+                       sources_with_origin, store, stored_fingerprint)
+
+# Changes whenever the parsing/cleaning/chunking code or the embedding model changes,
+# so every document is re-indexed with the new pipeline instead of keeping stale chunks.
+with open(ingestion.__file__, "rb") as f:
+    PIPELINE_HASH = hashlib.sha256(f.read() + MODEL_NAME.encode()).hexdigest()
+
+
+def fingerprint(path: str) -> str:
+    """Hash of the file content and of the pipeline that builds its chunks."""
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read() + PIPELINE_HASH.encode()).hexdigest()
+
+
+def index_pdf(path: str, source: str, origin: str) -> int:
+    """Steps 2 to 5 for one PDF, replacing any older version of it.
+    Returns the number of chunks indexed."""
+    fp = fingerprint(path)
+    chunks = process_pdf(path, source)
+    if not chunks:  # no extractable text: leave any previous version untouched
+        return 0
+    for chunk in chunks:
+        chunk["fingerprint"], chunk["origin"] = fp, origin
+    delete_document(source)
+    store(embed_chunks(chunks))
+    return len(chunks)
+
+
+def index_corpus() -> None:
+    """Step 1: load every PDF of the corpus folder; index new or changed ones and
+    remove the chunks of corpus documents that were deleted from the folder."""
+    present = set()
+    for path in load_documents(CORPUS_DIR):
+        source = os.path.basename(path)
+        present.add(source)
+        if stored_fingerprint(source) == fingerprint(path):
+            print(f"[corpus] up to date: {source}")
+            continue
+        n = index_pdf(path, source, origin="corpus")
+        print(f"[corpus] indexed {source}: {n} chunks" + ("" if n else "  (WARNING: no extractable text)"))
+    for source in sources_with_origin("corpus") - present:
+        delete_document(source)
+        print(f"[corpus] removed (no longer in corpus/): {source}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    index_corpus()
+    yield
+
+
+app = FastAPI(title="LegalMind API", lifespan=lifespan)
+
+
 class QuestionRequest(BaseModel):
     question: str
+    top_k: int = TOP_K
+
 
 @app.get("/health")
 def health():
     """Check if server is running."""
     return {"status": "LegalMind is running!"}
 
+
+@app.get("/documents")
+def documents():
+    """Indexed documents and index statistics."""
+    return {
+        "documents": list_documents(),
+        "index": index_stats(),
+        "config": {
+            "embedding_model": MODEL_NAME,
+            "embedding_dim": EMBEDDING_DIM,
+            "chunk_size": CHUNK_SIZE,
+            "chunk_overlap": CHUNK_OVERLAP,
+            "chunk_unit": "characters",
+            "top_k": TOP_K,
+            "llm": LLM_MODEL,
+        },
+    }
+
+
+# The endpoints below are plain `def` (not `async def`): their work (embeddings,
+# ChromaDB, the Groq client) is blocking, so FastAPI runs them in its threadpool
+# and /health keeps answering while a question or an upload is processed.
+
 @app.post("/upload")
-async def upload_pdf(file: UploadFile = File(...)):
-    """Receive PDF, process it, store in ChromaDB."""
-    if not file.filename.endswith(".pdf"):
+def upload_pdf(file: UploadFile = File(...)):
+    """Receive a PDF, process it and add it to the index (replacing an older
+    version with the same name)."""
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files allowed")
-    
-    # Save uploaded file temporarily
-    temp_path = f"temp_{file.filename}"
-    with open(temp_path, "wb") as f:
-        shutil.copyfileobj(file.file, f)
-    
-    # Full pipeline
-    pages = extract_text_from_pdf(temp_path)
-    chunks = split_into_chunks(pages)
-    embedded_chunks = embed_chunks(chunks)
-    store(embedded_chunks)
-    
-    # Clean up temp file
-    os.remove(temp_path)
-    
-    return {"message": f"Successfully processed {len(chunks)} chunks from {file.filename}"}
+    source = os.path.basename(file.filename)
+
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
+        shutil.copyfileobj(file.file, tmp)
+        temp_path = tmp.name
+    try:
+        if stored_fingerprint(source) == fingerprint(temp_path):
+            return {"message": f"{source} is already indexed", "chunks": 0}
+        n = index_pdf(temp_path, source, origin="upload")
+    finally:
+        os.remove(temp_path)
+    if n == 0:
+        raise HTTPException(status_code=422, detail="No extractable text found (scanned PDF?)")
+    return {"message": f"Successfully processed {n} chunks from {source}", "chunks": n}
+
 
 @app.post("/ask")
-async def ask_question(request: QuestionRequest):
-    """Receive question, retrieve from ChromaDB, return answer."""
-    results = retrieve(request.question)
-    answer = get_answer(request.question, results)
-    return {"answer": answer}
+def ask_question(request: QuestionRequest):
+    """Retrieve the Top-k chunks, generate the answer and return its sources."""
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Empty question")
+    chunks = retrieve(question, top_k=max(1, min(request.top_k, 10)))
+    answer = get_answer(question, chunks)
+    if not answer:
+        raise HTTPException(status_code=502, detail="The LLM returned an empty answer, please try again.")
+    return {
+        "answer": answer,
+        "found": not is_not_found(answer),
+        "sources": cited_sources(answer, chunks),
+        "chunks": chunks,  # shown in the UI's diagnostic mode
+    }

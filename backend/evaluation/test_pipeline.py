@@ -37,7 +37,7 @@ from deepeval.metrics import (
 # ────────────────────────────────────────────────────────────────
 # Your pipeline
 # ────────────────────────────────────────────────────────────────
-from ingestion import extract_text_from_pdf, split_into_chunks
+from ingestion import CORPUS_DIR, load_documents, process_pdf
 from embeddings import embed_chunks
 from retrieval import store, retrieve
 from llm import get_answer
@@ -82,20 +82,16 @@ class GroqEvaluator(DeepEvalBaseLLM):
 
 
 # ===============================================================
-# Step 1 — Ingest document
+# Step 1 — Ingest the whole corpus (retrieval searches all documents,
+# so the contract questions must find the contract among the others)
 # ===============================================================
-PDF_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
-    "sample_docs",
-    "Data_Engineer_Employment_Contract.pdf",
-)
-
-print(f"\n📄 Ingesting contract from: {PDF_PATH}")
-pages = extract_text_from_pdf(PDF_PATH)
-chunks = split_into_chunks(pages)
-embedded = embed_chunks(chunks)
-store(embedded)
-print(f"✅ Stored {len(chunks)} chunks")
+print(f"\n📄 Ingesting corpus from: {CORPUS_DIR}")
+total = 0
+for path in load_documents(CORPUS_DIR):
+    chunks = process_pdf(path)
+    store(embed_chunks(chunks))
+    total += len(chunks)
+print(f"✅ Stored {total} chunks")
 
 
 # ===============================================================
@@ -114,8 +110,12 @@ for i, entry in enumerate(GOLDEN_DATASET):
         input=entry["question"],
         actual_output=answer,
         expected_output=entry["expected_answer"],
-        retrieval_context=retrieved_chunks["documents"][0],
-        expected_context=[entry["expected_context"]],
+        retrieval_context=[c["text"] for c in retrieved_chunks],
+        # one passage (str) or several passages (list) for multi-passage questions
+        expected_context=(
+            entry["expected_context"] if isinstance(entry["expected_context"], list)
+            else [entry["expected_context"]]
+        ),
     )
     test_cases.append(test_case)
 
