@@ -35,8 +35,10 @@ def add_evidence(known: list[dict], found: dict) -> tuple[list[dict], list[dict]
 
 
 def clean_draft(text: str) -> str:
-    """Remove the invisible characters the model sometimes writes inside a citation."""
-    return re.sub("[\u200b-\u200d\u2060\ufeff]", "", text).strip()
+    """Remove the invisible characters the model sometimes writes inside a citation,
+    and replace its narrow or non-breaking spaces by normal ones."""
+    text = re.sub("[\u200b-\u200d\u2060\ufeff]", "", text)
+    return re.sub("[\u00a0\u2009\u202f]", " ", text).strip()
 
 
 def remove_citations(text: str) -> str:
@@ -67,7 +69,10 @@ def make_readable(text: str, evidence: list[dict]) -> tuple[str, list[dict]]:
 
     def replace(match):
         labels = [label(by_id[i]) for i in re.split(r"\s*[,;]\s*", match.group(1)) if i in by_id]
-        return " ".join(dict.fromkeys(labels))
+        # the model often glues the citation to the word before it
+        return "".join(f" {name}" for name in dict.fromkeys(labels))
 
-    readable = re.sub(r"[ \t]+([.,;:])", r"\1", _CITATION.sub(replace, text)).strip()
+    readable = _CITATION.sub(replace, text)
+    readable = re.sub(r"(?<=\S)[ \t]+([.,;:])", r"\1", readable)   # space before punctuation
+    readable = re.sub(r"(?<=\S)[ \t]{2,}(?=\S)", " ", readable).strip()
     return readable, [by_id[i] for i in cited_ids(text) if i in by_id]

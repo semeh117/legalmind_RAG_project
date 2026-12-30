@@ -11,6 +11,7 @@ MEMORY_PATH = os.getenv(
 
 @lru_cache
 def get_checkpointer() -> SqliteSaver:
+    os.makedirs(os.path.dirname(os.path.abspath(MEMORY_PATH)), exist_ok=True)
     # FastAPI answers from several threads; SqliteSaver protects the connection with a lock.
     saver = SqliteSaver(sqlite3.connect(MEMORY_PATH, check_same_thread=False))
     saver.setup()

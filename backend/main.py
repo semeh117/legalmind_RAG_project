@@ -3,15 +3,20 @@ import hashlib
 import os
 import shutil
 import tempfile
+import time
 from contextlib import asynccontextmanager
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from pydantic import BaseModel
+from groq import APIError, RateLimitError
+from pydantic import BaseModel, Field
 
 import ingestion
+from agent.graph import run_agent
+from agent.memory import forget
 from embeddings import EMBEDDING_DIM, MODEL_NAME, embed_chunks
 from ingestion import CHUNK_OVERLAP, CHUNK_SIZE, CORPUS_DIR, load_documents, process_pdf
-from llm import LLM_MODEL, cited_sources, get_answer, is_not_found
+from llm import LLM_MODEL, answer_with_metrics, cited_sources, is_not_found
 from retrieval import (TOP_K, delete_document, index_stats, list_documents, retrieve,
                        sources_with_origin, store, stored_fingerprint)
 
@@ -72,6 +77,17 @@ class QuestionRequest(BaseModel):
     top_k: int = TOP_K
 
 
+# A conversation id chosen by the client: long and random, so that it cannot be guessed.
+ThreadId = Annotated[str, Field(pattern=r"^[A-Za-z0-9-]{16,64}$")]
+
+
+class AgentRequest(BaseModel):
+    question: str
+    thread_id: ThreadId | None = None
+    enabled_tools: list[Literal["search_documents", "query_hr_database", "search_web"]] | None = Field(
+        default=None, min_length=1)
+
+
 @app.get("/health")
 def health():
     """Check if server is running."""
@@ -128,8 +144,15 @@ def ask_question(request: QuestionRequest):
     question = request.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="Empty question")
+    start = time.perf_counter()
     chunks = retrieve(question, top_k=max(1, min(request.top_k, 10)))
-    answer = get_answer(question, chunks)
+    try:
+        answer, metrics = answer_with_metrics(question, chunks)
+    except RateLimitError:
+        raise HTTPException(status_code=503, detail="Groq's rate limit is reached, please try again later.")
+    except APIError as e:
+        raise HTTPException(status_code=502, detail=f"The LLM is unavailable ({type(e).__name__}).")
+    metrics["total_seconds"] = time.perf_counter() - start - metrics["wait_seconds"]
     if not answer:
         raise HTTPException(status_code=502, detail="The LLM returned an empty answer, please try again.")
     return {
@@ -137,4 +160,21 @@ def ask_question(request: QuestionRequest):
         "found": not is_not_found(answer),
         "sources": cited_sources(answer, chunks),
         "chunks": chunks,  # shown in the UI's diagnostic mode
+        "metrics": metrics,
     }
+
+
+@app.post("/ask/agent")
+def ask_agent(request: AgentRequest):
+    """Let the agent choose its sources. A refusal or an LLM failure is a normal reply:
+    see `blocked` and `error`, and `trace` for the steps done before it."""
+    state = run_agent(request.question, enabled_tools=request.enabled_tools, thread_id=request.thread_id)
+    keys = ("answer", "sources", "trace", "metrics", "question", "verified", "blocked", "error",
+            "limit_reached", "notice")
+    return {key: state[key] for key in keys}
+
+
+@app.delete("/conversations/{thread_id}", status_code=204)
+def delete_conversation(thread_id: ThreadId):
+    """Forget a conversation with the agent."""
+    forget(thread_id)

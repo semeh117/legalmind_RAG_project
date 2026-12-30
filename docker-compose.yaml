@@ -8,9 +8,11 @@ services:
     environment:
       CORPUS_DIR: /app/corpus
       CHROMA_PATH: /app/chroma_db
+      MEMORY_PATH: /app/memory/agent_memory.db
     volumes:
       - ./corpus:/app/corpus:ro     # documents indexed at startup
       - chroma_data:/app/chroma_db  # persistent vector store
+      - agent_memory:/app/memory    # conversations with the agent
     healthcheck:
       # python:3.13-slim has no curl, so the check uses Python instead
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
@@ -32,3 +34,4 @@ services:
 
 volumes:
   chroma_data:
+  agent_memory:

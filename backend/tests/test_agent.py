@@ -209,6 +209,12 @@ def test_invisible_characters_do_not_hide_a_citation(script):
     assert s["answer"] == "5 [HR database: departments]" and len(s["sources"]) == 1
 
 
+def test_citations_are_separated_from_the_text():
+    item = {"id": "D1", "type": "document", "text": "", "source": {"document": "a.pdf", "page": 1, "chunk": 1}}
+    for text in ("Yes[D1].", "Yes [D1].", "Yes  【D1】."):
+        assert make_readable(text, [item])[0] == "Yes [a.pdf, p. 1]."
+
+
 def test_unknown_ids_are_removed():
     assert make_readable("Yes [D9].", []) == ("Yes.", [])
 

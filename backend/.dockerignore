@@ -1,4 +1,7 @@
 chroma_db/
 __pycache__/
 evaluation/
+tests/
+.pytest_cache/
+agent_memory.db*
 .deepeval/

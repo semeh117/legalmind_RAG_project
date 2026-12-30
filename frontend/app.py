@@ -1,25 +1,37 @@
 import os
+import uuid
 
 import requests
 import streamlit as st
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+# not "localhost": on Windows it is tried over IPv6 first, which adds 2 s to every call
+API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
+AGENTIC, CLASSIC = "Agentic RAG", "Classic RAG"
+TOOLS = {
+    "search_documents": "📄 Documents",
+    "query_hr_database": "🗄️ HR database",
+    "search_web": "🌐 Web",
+}
 
 st.set_page_config(page_title="LegalMind", page_icon="⚖️", layout="wide")
 
 
 # ─────────────────────────────────────────────────────────────
-# Session state: chat history and uploads already sent
+# Session state: chat history, agent conversation, uploads already sent
 # ─────────────────────────────────────────────────────────────
 if "history" not in st.session_state:
-    st.session_state.history = []          # [{"question", "answer", "found", "sources", "chunks"}]
+    st.session_state.history = []          # [{"mode", "typed", ...reply of the API}]
+if "thread_id" not in st.session_state:
+    st.session_state.thread_id = str(uuid.uuid4())  # the agent's memory of this conversation
 if "uploaded" not in st.session_state:
     st.session_state.uploaded = set()      # names of files already sent to /upload
 
 
 def fetch_documents():
     try:
-        return requests.get(f"{API_URL}/documents", timeout=30).json()
+        response = requests.get(f"{API_URL}/documents", timeout=30)
+        response.raise_for_status()
+        return response.json()
     except requests.RequestException:
         return None
 
@@ -27,16 +39,35 @@ def fetch_documents():
 def error_detail(response, default):
     """Error message of a failed API call, whether or not the body is JSON."""
     try:
-        return response.json().get("detail", default)
+        detail = response.json().get("detail", default)
+        return detail if isinstance(detail, str) else default
     except ValueError:
         return response.text[:300] or default
 
 
-def render_sources(sources):
-    if sources:
-        st.markdown("**Sources:** " + " · ".join(
-            f"📄 `{s['source']}` p. {s['page_number']}" for s in sources
-        ))
+def safe(text):
+    """Streamlit reads '$135,000 ... $141,000' as a formula: escape the dollars."""
+    return text.replace("$", "\\$")
+
+
+def start_new_conversation():
+    try:
+        requests.delete(f"{API_URL}/conversations/{st.session_state.thread_id}", timeout=10)
+    except requests.RequestException:
+        pass  # the new id below is enough to start afresh
+    st.session_state.thread_id = str(uuid.uuid4())
+    st.session_state.history = []
+
+
+# ─────────────────────────────────────────────────────────────
+# Rendering
+# ─────────────────────────────────────────────────────────────
+def render_metrics(m):
+    text = (f"⏱️ {m['total_seconds']:.1f} s · {m['llm_calls']} LLM call{'s' if m['llm_calls'] != 1 else ''} · "
+            f"{m['input_tokens'] + m['output_tokens']:,} tokens")
+    if m["wait_seconds"] >= 1:
+        text += f" · plus {m['wait_seconds']:.0f} s waiting for Groq's rate limit"
+    st.caption(text)
 
 
 def render_chunks(chunks):
@@ -50,20 +81,105 @@ def render_chunks(chunks):
             st.divider()
 
 
-def render_answer(turn, diagnostic):
+def render_classic(turn, diagnostic):
     if turn["found"]:
-        st.markdown(turn["answer"])
-        render_sources(turn["sources"])
+        st.markdown(safe(turn["answer"]))
+        if turn["sources"]:
+            st.markdown("**Sources:** " + " · ".join(
+                f"📄 `{s['source']}` p. {s['page_number']}" for s in turn["sources"]
+            ))
     else:
-        st.warning(f"⚠️ Insufficient information in the corpus. {turn['answer']}")
+        st.warning(f"⚠️ Insufficient information in the corpus. {safe(turn['answer'])}")
+    render_metrics(turn["metrics"])
     if diagnostic:
         render_chunks(turn["chunks"])
 
 
+def render_agent_sources(sources):
+    with st.expander(f"📚 Sources ({len(sources)})"):
+        for s in sources:
+            origin = s["source"]
+            if s["type"] == "document":
+                st.markdown(f"📄 **{origin['document']}**, page {origin['page']}")
+                st.text(s["text"])
+            elif s["type"] == "sql":
+                st.markdown(f"🗄️ **HR database**: {', '.join(origin['tables'])}")
+                st.code(origin["query"], language="sql", wrap_lines=True)
+                table = s["table"]
+                st.dataframe([dict(zip(table["columns"], row)) for row in table["rows"]], hide_index=True)
+            else:
+                date = f" ({origin['date']})" if origin["date"] else ""
+                title = origin["title"].replace("[", "(").replace("]", ")")
+                st.markdown(f"🌐 [{safe(title)}](<{origin['url']}>){date}")
+                st.text(s["text"])
+
+
+def render_trace(trace):
+    icons = {"guard": "🛡️", "agent": "🤖", "tools": "🔧", "reflect": "🔎"}
+    with st.expander(f"🧭 Steps of the agent ({len(trace)})"):
+        for t in trace:
+            cost = [f"{t['seconds']} s"] if "seconds" in t else []
+            cost += [f"{t['tokens']:,} tokens"] if "tokens" in t else []
+            action = TOOLS.get(t["action"], t["action"])
+            st.markdown(f"**{t['step']}.** {icons[t['node']]} {t['node']}: {action}"
+                        + (f" · {' · '.join(cost)}" if cost else ""))
+            for name, value in t.get("input", {}).items():
+                st.code(str(value), language="sql" if name == "sql" else None, wrap_lines=True)
+            if t.get("error"):
+                st.caption(f"⚠️ {safe(t['error'])}")
+            elif t.get("result"):
+                st.text(t["result"])
+
+
+def render_agent(turn, diagnostic):
+    if turn["blocked"]:
+        st.warning(f"🛡️ {turn['answer']}")
+    elif turn["error"]:
+        st.error(turn["answer"])
+    else:
+        if turn["question"] != turn["typed"]:
+            st.caption(f"Understood as: {safe(turn['question'])}")
+        st.markdown(safe(turn["answer"]))
+        if turn["verified"]:
+            st.caption("✅ Checked against the sources by the reflection step")
+        else:
+            st.caption("⚠️ Not validated by the reflection step: check the sources")
+        if turn["notice"]:
+            st.caption(f"ℹ️ {turn['notice']}")
+    render_metrics(turn["metrics"])
+    if turn["sources"]:
+        render_agent_sources(turn["sources"])
+    if diagnostic:
+        render_trace(turn["trace"])
+
+
+def render_turn(turn, diagnostic):
+    st.caption(turn["mode"])
+    (render_agent if turn["mode"] == AGENTIC else render_classic)(turn, diagnostic)
+
+
 # ─────────────────────────────────────────────────────────────
-# Sidebar: corpus, upload, settings
+# Sidebar: mode, corpus, upload, settings
 # ─────────────────────────────────────────────────────────────
 with st.sidebar:
+    st.header("🧠 Mode")
+    mode = st.radio("How to answer", [AGENTIC, CLASSIC], label_visibility="collapsed", captions=[
+        "Chooses its sources, checks its answer, remembers the conversation",
+        "One search in the documents, one answer, no memory",
+    ])
+    if mode == AGENTIC:
+        enabled = [name for name, label in TOOLS.items() if st.checkbox(label, value=True, key=name)]
+        if not enabled:
+            st.warning("Choose at least one source.")
+    else:
+        top_k = st.slider("Top-k", min_value=1, max_value=10, value=4)
+
+    st.header("⚙️ Settings")
+    diagnostic = st.toggle("Show the details (agent steps, retrieved chunks)", value=False)
+    if st.button("🗑️ New conversation"):
+        start_new_conversation()
+        st.rerun()
+
     st.header("📚 Corpus")
     info = fetch_documents()
     if info is None:
@@ -103,42 +219,40 @@ with st.sidebar:
             else:
                 st.error(f"❌ {error_detail(response, 'Failed to process document')}")
 
-    st.header("⚙️ Settings")
-    diagnostic = st.toggle("Diagnostic mode (show retrieved chunks)", value=False)
-    top_k = st.slider("Top-k", min_value=1, max_value=10, value=4)
-    if st.button("🗑️ Clear history"):
-        st.session_state.history = []
-        st.rerun()
-
 
 # ─────────────────────────────────────────────────────────────
 # Main: chat with history
 # ─────────────────────────────────────────────────────────────
 st.title("⚖️ LegalMind")
-st.caption("Ask questions about the legal corpus. Answers cite the document and page they come from.")
+st.caption("Ask about employment contracts, workplace rights and NexTech's HR data. Answers cite their sources.")
 
 for turn in st.session_state.history:
     with st.chat_message("user"):
-        st.markdown(turn["question"])
+        st.markdown(safe(turn["typed"]))
     with st.chat_message("assistant"):
-        render_answer(turn, diagnostic)
+        render_turn(turn, diagnostic)
 
-question = st.chat_input("Type your legal question here...")
+question = st.chat_input("Type your question here...", disabled=mode == AGENTIC and not enabled)
 if question:
     with st.chat_message("user"):
-        st.markdown(question)
+        st.markdown(safe(question))
     with st.chat_message("assistant"):
-        with st.spinner("Analyzing documents..."):
+        if mode == AGENTIC:
+            path, waiting = "/ask/agent", "Searching and checking... this can take a minute."
+            body = {"question": question, "thread_id": st.session_state.thread_id, "enabled_tools": enabled}
+        else:
+            path, waiting = "/ask", "Analyzing documents..."
+            body = {"question": question, "top_k": top_k}
+        with st.spinner(waiting):
             try:
-                response = requests.post(
-                    f"{API_URL}/ask", json={"question": question, "top_k": top_k}, timeout=120
-                )
+                # long timeout: several calls may each wait for Groq's rate limit
+                response = requests.post(f"{API_URL}{path}", json=body, timeout=600)
             except requests.RequestException as e:
                 st.error(f"❌ Failed to get answer: {e}")
                 st.stop()
         if response.status_code != 200:
             st.error(f"❌ {error_detail(response, 'Failed to get answer')}")
             st.stop()
-        turn = {"question": question, **response.json()}
+        turn = {"mode": mode, "typed": question, **response.json()}
         st.session_state.history.append(turn)
-        render_answer(turn, diagnostic)
+        render_turn(turn, diagnostic)

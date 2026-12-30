@@ -1,15 +1,18 @@
 """Pipeline steps 7-8: context augmentation and answer generation."""
 import os
 import re
+import time
 
 from dotenv import load_dotenv
-from groq import Groq
+from groq import Groq, RateLimitError
 
 load_dotenv()
 load_dotenv(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"))
 
 LLM_MODEL = "openai/gpt-oss-120b"
 NOT_FOUND_MESSAGE = "I cannot find this in the provided documents."
+
+MAX_WAIT = 90.0  # seconds; a longer rate-limit wait means the daily quota is used up
 
 client = Groq(api_key=os.getenv("GROQ_API_KEY"))
 
@@ -43,11 +46,30 @@ QUESTION: {question}"""
 # ─────────────────────────────────────────────────────────────
 # Step 8 — Answer generation
 # ─────────────────────────────────────────────────────────────
-def get_answer(question: str, chunks: list[dict]) -> str:
-    """Step 8: generate the grounded answer with the LLM (Groq)."""
+def _complete(metrics: dict, **request):
+    """One Groq request. Waits for the rate limit here rather than inside the client,
+    so that the waiting time is measured, as it is for the agent."""
+    while True:
+        start = time.perf_counter()
+        try:
+            return client.with_options(max_retries=0).chat.completions.create(**request)
+        except RateLimitError as e:
+            pause = max(float(e.response.headers.get("retry-after", 10)), 1.0)
+            if metrics["wait_seconds"] + pause > MAX_WAIT:
+                raise
+        finally:
+            metrics["llm_seconds"] += time.perf_counter() - start
+        time.sleep(pause)
+        metrics["wait_seconds"] += pause
+
+
+def answer_with_metrics(question: str, chunks: list[dict]) -> tuple[str, dict]:
+    """Step 8: generate the grounded answer with the LLM (Groq), and measure what it costs."""
+    metrics = {"llm_calls": 0, "input_tokens": 0, "output_tokens": 0, "llm_seconds": 0.0, "wait_seconds": 0.0}
     if not chunks:
-        return NOT_FOUND_MESSAGE
-    response = client.chat.completions.create(
+        return NOT_FOUND_MESSAGE, metrics
+    response = _complete(
+        metrics,
         model=LLM_MODEL,
         messages=[
             {"role": "system", "content": SYSTEM_PROMPT},
@@ -59,7 +81,16 @@ def get_answer(question: str, chunks: list[dict]) -> str:
     )
     # content can be None when the token budget is used up by reasoning;
     # the caller turns an empty answer into an error.
-    return (response.choices[0].message.content or "").strip()
+    metrics["llm_calls"] = 1
+    if response.usage:
+        metrics["input_tokens"] = response.usage.prompt_tokens
+        metrics["output_tokens"] = response.usage.completion_tokens
+    return (response.choices[0].message.content or "").strip(), metrics
+
+
+def get_answer(question: str, chunks: list[dict]) -> str:
+    """The answer alone."""
+    return answer_with_metrics(question, chunks)[0]
 
 
 # Ways the model phrases "the corpus does not answer this", even when it does not

@@ -130,6 +130,7 @@ def query_hr_database(sql: str) -> tuple[str, dict]:
     text = format_result(result)
     items = []
     if has_data(result):
-        items = [{"text": text, "source": {"query": result["query"], "tables": result["tables"]}}]
+        items = [{"text": text, "source": {"query": result["query"], "tables": result["tables"]},
+                  "table": {"columns": result["columns"], "rows": result["rows"]}}]
     return text, make_evidence("sql", result["query"], items, result["error"],
                                columns=result["columns"], rows=result["rows"], truncated=result["truncated"])
