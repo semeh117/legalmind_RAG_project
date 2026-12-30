@@ -15,3 +15,12 @@ backend/evaluation/eval_results.json
 # Local vector store
 backend/chroma_db/
 chroma_db/
+
+# Personal working files
+PLAN_AGENTIC_RAG.md
+REPORT_NOTES.md
+.claude/
+
+# Caches and temporary files
+.pytest_cache/
+*.tmp

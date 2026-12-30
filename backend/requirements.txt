@@ -9,3 +9,12 @@ groq
 python-dotenv
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch
+
+# Agentic RAG (pinned: tested together)
+langchain==1.3.4
+langchain-core==1.9.8
+langgraph==1.2.4
+langgraph-checkpoint-sqlite==3.2.0
+langchain-groq==1.2.1
+ddgs==9.16.3
+mcp==2.4.1
