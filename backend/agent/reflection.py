@@ -55,7 +55,8 @@ def _evidence_text(draft: str, evidence: list[dict]) -> str:
     return "\n\n".join(blocks) or "(none)"
 
 
-def _searches_text(trace: list[dict]) -> str:
+def searches_text(trace: list[dict]) -> str:
+    """What was searched, and what failed."""
     lines = [f"- {t['action']} {t['input']}: " + (t["error"] or f"{t['items']} item(s)")
              for t in trace if t["node"] == "tools"]
     return "\n".join(lines) or "(none)"
@@ -67,7 +68,7 @@ def review_draft(question: str, draft: str, evidence: list[dict], trace: list[di
     Raises LLMUnavailable like any LLM call."""
     message, stats = call_llm(
         [SystemMessage(CRITIC_PROMPT.format(today=today, sources=sources)),
-         HumanMessage(CRITIC_REQUEST.format(question=question, searches=_searches_text(trace),
+         HumanMessage(CRITIC_REQUEST.format(question=question, searches=searches_text(trace),
                                             evidence=_evidence_text(draft, evidence), draft=draft))],
         [], model, max_attempts=max_attempts, json_mode=True)
     try:

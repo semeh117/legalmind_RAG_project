@@ -1,28 +1,33 @@
 """The agent graph: the LLM chooses a tool, reads the result, and repeats until it can answer.
 
-    START -> agent <-> tools
-             ^ |
-    rejected | v
-            reflect -> finalize -> END
+    START -> guard -> agent <-> tools
+               |      ^ |
+               v      | v rejected drafts go back
+            refuse   reflect -> finalize -> END
 
 A draft rejected by the review goes back to the agent, which rewrites it or searches again.
 """
 import time
 from datetime import date
+from functools import lru_cache
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
-from agent.citations import add_evidence, clean_draft, label, make_readable
+from agent.citations import add_evidence, clean_draft, label, make_readable, remove_citations
+from agent.guardrails import REFUSALS, check_rules, classify, names_employee
 from agent.llm_client import AGENT_MODEL, MAX_ATTEMPTS, LLMUnavailable, call_llm
+from agent.memory import get_checkpointer
 from agent.prompts import AGENT_PROMPT, FORCED_ANSWER_PROMPT, SOURCE_NAMES
-from agent.reflection import check_draft, make_feedback, review_draft
-from agent.state import (MAX_FRUITLESS, MAX_LLM_CALLS, MAX_REFLECTIONS, MAX_TOOL_CALLS, RECURSION_LIMIT,
-                         AgentState, initial_state)
+from agent.reflection import check_draft, make_feedback, review_draft, searches_text
+from agent.state import (MAX_FRUITLESS, MAX_LLM_CALLS, MAX_REFLECTIONS, MAX_TOOL_CALLS, MAX_TURNS,
+                         RECURSION_LIMIT, AgentState, initial_state)
 from agent.tools import documents, web
 from agent.tools.documents import search_documents
 from agent.tools.sql import query_hr_database
 from agent.tools.web import search_web
+
+LEGAL_NOTICE = "General information, not legal advice."
 
 TOOLS = {t.name: t for t in (search_documents, query_hr_database, search_web)}
 
@@ -71,6 +76,42 @@ def _render(found: dict, shown: list[dict], raw: str) -> str:
 # ─────────────────────────────────────────────────────────────
 # Nodes
 # ─────────────────────────────────────────────────────────────
+def guard_node(state: AgentState) -> dict:
+    """Refuse what the assistant must not answer, and make follow-up questions explicit."""
+    if not state["use_guard"]:
+        return {}
+    reason = check_rules(state["question"])
+    if reason:
+        return {"blocked": reason, "trace": _step(state, "guard", f"refuses: {reason}", error=None)}
+    history = state.get("messages", [])
+    try:
+        verdict, stats = classify(state["question"], history)
+        error = None if verdict else "unreadable reply"
+    except LLMUnavailable as e:
+        verdict, stats, error = None, e.stats, str(e)
+    update = {"metrics": _add_metrics(state, stats)}
+    details = {"seconds": round(stats["llm_seconds"], 2), "tokens": stats["input_tokens"] + stats["output_tokens"],
+               "error": error}
+    if verdict is None:
+        # Let the question pass: the rules found nothing, and the tools can only read.
+        action = "classifier not available, question accepted"
+    elif verdict.category != "allowed":
+        update["blocked"] = verdict.category
+        action = f"refuses: {verdict.category}"
+    else:
+        action = "accepts the question"
+        rewritten = verdict.standalone_question.strip()
+        if history and rewritten and rewritten != state["question"] and check_rules(rewritten) is None:
+            update["question"] = rewritten
+            details["result"] = f"Understood as: {rewritten}"
+    return {**update, "trace": _step(state, "guard", action, **details)}
+
+
+def refuse_node(state: AgentState) -> dict:
+    """Fixed message. The refused question is not remembered."""
+    return {"answer": REFUSALS[state["blocked"]]}
+
+
 def agent_node(state: AgentState) -> dict:
     """The LLM asks for a tool or drafts the answer."""
     calls_left = MAX_LLM_CALLS - state["metrics"]["llm_calls"]
@@ -82,10 +123,11 @@ def agent_node(state: AgentState) -> dict:
         # A new conversation without tool calls: the model cannot ask for a tool again.
         evidence = "\n\n".join(f"[{e['id']}] {label(e)}\n{e['text']}" for e in state["evidence"]) or "(nothing was found)"
         messages = [system, HumanMessage(FORCED_ANSWER_PROMPT.format(
-            evidence=evidence, question=state["question"], feedback=state["feedback"]))]
+            evidence=evidence, question=state["question"], feedback=state["feedback"],
+            searches=searches_text(state["trace"])))]
         tools = []
     else:
-        messages = [system, HumanMessage(state["question"]), *state["working_messages"]]
+        messages = [system, *state.get("messages", []), HumanMessage(state["question"]), *state["working_messages"]]
         tools = [TOOLS[n] for n in state["enabled_tools"]]
 
     try:
@@ -126,6 +168,10 @@ def tools_node(state: AgentState) -> dict:
             count += 1
         elif (name, str(args)) in previous:
             content = error = "You already ran exactly this search. Change it, or answer with what you have."
+            count += 1
+        elif name == "search_web" and names_employee(str(args)):
+            content = error = "Blocked for privacy: an employee's name is never sent to the web. Search without " \
+                              "any name, or tell the user that you cannot search the web about an employee."
             count += 1
         else:
             count += 1
@@ -196,11 +242,20 @@ def reflect_node(state: AgentState) -> dict:
 
 
 def finalize_node(state: AgentState) -> dict:
-    """Readable citations and list of the sources used."""
+    """Readable citations, sources used, and memory of the exchange."""
     if state["error"]:
         return {"answer": f"The assistant could not finish: {state['error']}. Please try again later.", "sources": []}
     answer, sources = make_readable(state["draft"], state["evidence"])
-    return {"answer": answer, "sources": sources}
+    exchange = [HumanMessage(state["user_question"]), AIMessage(remove_citations(state["draft"]))]
+    return {
+        "answer": answer, "sources": sources,
+        "notice": LEGAL_NOTICE if any(s["type"] != "sql" for s in sources) else "",
+        "messages": (state.get("messages", []) + exchange)[-2 * MAX_TURNS:],
+    }
+
+
+def after_guard(state: AgentState) -> str:
+    return "refuse" if state["blocked"] else "agent"
 
 
 def after_agent(state: AgentState) -> str:
@@ -215,34 +270,47 @@ def after_reflect(state: AgentState) -> str:
     return "finalize" if state["draft"] else "agent"
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     graph = StateGraph(AgentState)
+    graph.add_node("guard", guard_node)
+    graph.add_node("refuse", refuse_node)
     graph.add_node("agent", agent_node)
     graph.add_node("tools", tools_node)
     graph.add_node("reflect", reflect_node)
     graph.add_node("finalize", finalize_node)
-    graph.add_edge(START, "agent")
+    graph.add_edge(START, "guard")
+    graph.add_conditional_edges("guard", after_guard, ["agent", "refuse"])
+    graph.add_edge("refuse", END)
     graph.add_conditional_edges("agent", after_agent, ["tools", "reflect", "finalize"])
     graph.add_conditional_edges("reflect", after_reflect, ["agent", "finalize"])
     graph.add_edge("tools", "agent")
     graph.add_edge("finalize", END)
-    return graph.compile()
+    return graph.compile(checkpointer=checkpointer)
 
 
-GRAPH = build_graph()
+@lru_cache
+def _graph(with_memory: bool):
+    return build_graph(get_checkpointer() if with_memory else None)
 
 
 def run_agent(question: str, enabled_tools: list[str] | None = None, model: str = AGENT_MODEL,
-              today: str | None = None, max_reflections: int = MAX_REFLECTIONS) -> AgentState:
+              today: str | None = None, max_reflections: int = MAX_REFLECTIONS, use_guard: bool = True,
+              thread_id: str | None = None) -> AgentState:
     """Answer one question. `enabled_tools` restricts the sources (documents only, for example);
-    `today` can be fixed so that evaluation answers do not change with the date."""
+    `today` can be fixed so that evaluation answers do not change with the date;
+    `thread_id` identifies a conversation to remember (none: the question stands alone)."""
     names = list(TOOLS) if enabled_tools is None else [n for n in TOOLS if n in enabled_tools]
     if not names:
         raise ValueError(f"Choose at least one tool among: {', '.join(TOOLS)}")
     start = time.perf_counter()
-    state = GRAPH.invoke(initial_state(question.strip(), names, model, today or date.today().isoformat(),
-                                       max_reflections),
-                         {"recursion_limit": RECURSION_LIMIT})
+    config = {"recursion_limit": RECURSION_LIMIT}
+    options = {}
+    if thread_id:
+        config["configurable"] = {"thread_id": thread_id}
+        options["durability"] = "exit"  # save once, at the end, not after every step
+    state = _graph(bool(thread_id)).invoke(
+        initial_state(question.strip(), names, model, today or date.today().isoformat(), max_reflections, use_guard),
+        config, **options)
     elapsed = time.perf_counter() - start
     state["metrics"]["total_seconds"] = elapsed - state["metrics"]["wait_seconds"]
     return state

@@ -16,6 +16,9 @@ backend/evaluation/eval_results.json
 backend/chroma_db/
 chroma_db/
 
+# Conversation memory of the agent
+agent_memory.db*
+
 # Personal working files
 PLAN_AGENTIC_RAG.md
 REPORT_NOTES.md
@@ -24,3 +27,6 @@ REPORT_NOTES.md
 # Caches and temporary files
 .pytest_cache/
 *.tmp
+
+porject_recap.pdf
+

@@ -39,6 +39,11 @@ def clean_draft(text: str) -> str:
     return re.sub("[\u200b-\u200d\u2060\ufeff]", "", text).strip()
 
 
+def remove_citations(text: str) -> str:
+    """For the memory: ids of an old question mean nothing for the next one."""
+    return re.sub(r"[ \t]+([.,;:])", r"\1", _CITATION.sub("", text)).strip()
+
+
 def cited_ids(text: str) -> list[str]:
     """Distinct ids cited in the text, in order."""
     ids = [i for group in _CITATION.findall(text) for i in re.split(r"\s*[,;]\s*", group)]

@@ -8,11 +8,15 @@ from langchain_core.messages import AIMessage
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from agent import graph, reflection
-from agent.graph import run_agent
 from agent.llm_client import LLMUnavailable
 from agent.reflection import Review, _evidence_text, check_draft
 from agent.state import MAX_LLM_CALLS, MAX_REFLECTIONS, MAX_TOOL_CALLS
 from agent.tools import documents
+
+
+def run_agent(question):
+    return graph.run_agent(question, use_guard=False)
+
 
 STATS = {"llm_calls": 1, "input_tokens": 100, "output_tokens": 10, "llm_seconds": 0.5, "wait_seconds": 0.0}
 OK = {"supported": True, "complete": True}

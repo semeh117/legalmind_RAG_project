@@ -19,8 +19,8 @@ STATS = {"llm_calls": 1, "input_tokens": 100, "output_tokens": 10, "llm_seconds"
 
 
 def run_agent(question, **options):
-    """Reflection is off here: it has its own tests."""
-    return graph.run_agent(question, **{"max_reflections": 0, **options})
+    """Reflection and guard are off here: they have their own tests."""
+    return graph.run_agent(question, **{"max_reflections": 0, "use_guard": False, **options})
 
 
 SQL = "SELECT COUNT(*) AS n FROM departments"
@@ -138,6 +138,15 @@ def test_tool_limit_forces_an_answer_from_the_evidence(script):
     assert s["tool_calls"] == MAX_TOOL_CALLS and s["limit_reached"]
     assert calls[-1]["tools"] == [] and "Twenty days" in calls[-1]["messages"][-1].content
     assert s["answer"] == "partial [contract.pdf, p. 2]"
+
+
+def test_forced_answer_knows_which_source_failed(script, monkeypatch):
+    def down(query, topic):
+        raise ConnectionError
+    monkeypatch.setattr(web, "_providers", lambda: [("fake", down)])
+    calls = script(lambda n: ask("search_web", n, query=f"q{n}") if n < 4 else AIMessage("the web is unavailable"))
+    run_agent("question")
+    assert calls[-1]["tools"] == [] and "Web search is unavailable" in calls[-1]["messages"][-1].content
 
 
 def test_llm_limit_forces_an_answer(script, monkeypatch):
