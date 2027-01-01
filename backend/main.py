@@ -12,6 +12,7 @@ from groq import APIError, RateLimitError
 from pydantic import BaseModel, Field
 
 import ingestion
+from agent.compliance import DEFAULT_RULES, audit_rule
 from agent.graph import run_agent
 from agent.memory import forget
 from embeddings import EMBEDDING_DIM, MODEL_NAME, embed_chunks
@@ -172,6 +173,22 @@ def ask_agent(request: AgentRequest):
     keys = ("answer", "sources", "trace", "metrics", "question", "verified", "blocked", "error",
             "limit_reached", "notice")
     return {key: state[key] for key in keys}
+
+
+class AuditRequest(BaseModel):
+    rule: str
+
+
+@app.get("/compliance/rules")
+def compliance_rules():
+    """Rules proposed for an audit."""
+    return DEFAULT_RULES
+
+
+@app.post("/compliance")
+def check_compliance(request: AuditRequest):
+    """Compliance agent: check one rule for every employee it covers. See `status` and `reason`."""
+    return audit_rule(request.rule)
 
 
 @app.delete("/conversations/{thread_id}", status_code=204)

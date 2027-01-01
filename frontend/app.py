@@ -6,7 +6,7 @@ import streamlit as st
 
 # not "localhost": on Windows it is tried over IPv6 first, which adds 2 s to every call
 API_URL = os.getenv("API_URL", "http://127.0.0.1:8000")
-AGENTIC, CLASSIC = "Agentic RAG", "Classic RAG"
+AGENTIC, CLASSIC, AUDIT = "Agentic RAG", "Classic RAG", "Compliance audit"
 TOOLS = {
     "search_documents": "📄 Documents",
     "query_hr_database": "🗄️ HR database",
@@ -23,6 +23,8 @@ if "history" not in st.session_state:
     st.session_state.history = []          # [{"mode", "typed", ...reply of the API}]
 if "thread_id" not in st.session_state:
     st.session_state.thread_id = str(uuid.uuid4())  # the agent's memory of this conversation
+if "audits" not in st.session_state:
+    st.session_state.audits = []           # reports of the last compliance audit
 if "uploaded" not in st.session_state:
     st.session_state.uploaded = set()      # names of files already sent to /upload
 
@@ -115,7 +117,7 @@ def render_agent_sources(sources):
 
 
 def render_trace(trace):
-    icons = {"guard": "🛡️", "agent": "🤖", "tools": "🔧", "reflect": "🔎"}
+    icons = {"guard": "🛡️", "agent": "🤖", "tools": "🔧", "reflect": "🔎", "check": "⚖️"}
     with st.expander(f"🧭 Steps of the agent ({len(trace)})"):
         for t in trace:
             cost = [f"{t['seconds']} s"] if "seconds" in t else []
@@ -153,6 +155,57 @@ def render_agent(turn, diagnostic):
         render_trace(turn["trace"])
 
 
+def render_audit(report, diagnostic):
+    st.subheader(report["rule"])
+    if report["status"] == "checked":
+        broken = sum(not r["compliant"] for r in report["results"])
+        summary = f"{broken} of {len(report['results'])} employees ({report['job_title']}) outside the rule"
+        (st.error if broken else st.success)(summary)
+        clause = report["clause"]
+        st.markdown(f"📄 **{clause['document']}**, page {clause['page']}: “{safe(clause['quote'])}”")
+        sign = {"at_least": "at least", "at_most": "at most", "equal": "exactly"}[report["comparison"]]
+        st.caption(safe(f"Compliant: {sign} {report['limit']:,g} {report['unit']}"))
+        st.dataframe([{
+            "Verdict": "✅ Compliant" if r["compliant"] else "❌ Outside the rule", "Employee": r["employee"],
+            "Value": r["value"], "Difference with the limit": r["difference"],
+        } for r in report["results"]], hide_index=True)
+        with st.expander("🗄️ SQL query used"):
+            st.code(report["sql"], language="sql", wrap_lines=True)
+    elif report["status"] == "not_checkable":
+        st.info(f"This rule cannot be checked. {safe(report['reason'])}")
+    else:
+        st.warning(f"No verdict. {safe(report['reason'])}")
+    render_metrics(report["metrics"])
+    if diagnostic and report["trace"]:
+        render_trace(report["trace"])
+
+
+def audit_page(diagnostic):
+    st.caption("The agent finds the clause and measures it in the HR database. "
+               "The verdict is a comparison made by the program, to be confirmed by a person.")
+    try:
+        rules = requests.get(f"{API_URL}/compliance/rules", timeout=10).json()
+    except requests.RequestException:
+        st.error("Backend unreachable at " + API_URL)
+        return
+    with st.form("audit"):
+        chosen = [rule for rule in rules if st.checkbox(rule, value=True)]
+        other = st.text_input("Another rule (optional)", placeholder="Example: performance bonus")
+        run = st.form_submit_button("⚖️ Run the audit")
+    if run:
+        st.session_state.audits = []
+        for rule in chosen + ([other.strip()] if other.strip() else []):
+            with st.spinner(f"Checking: {rule}"):
+                try:
+                    response = requests.post(f"{API_URL}/compliance", json={"rule": rule}, timeout=600)
+                    response.raise_for_status()
+                    st.session_state.audits.append(response.json())
+                except requests.RequestException as e:
+                    st.error(f"❌ Audit failed: {e}")
+    for report in st.session_state.audits:
+        render_audit(report, diagnostic)
+
+
 def render_turn(turn, diagnostic):
     st.caption(turn["mode"])
     (render_agent if turn["mode"] == AGENTIC else render_classic)(turn, diagnostic)
@@ -163,15 +216,16 @@ def render_turn(turn, diagnostic):
 # ─────────────────────────────────────────────────────────────
 with st.sidebar:
     st.header("🧠 Mode")
-    mode = st.radio("How to answer", [AGENTIC, CLASSIC], label_visibility="collapsed", captions=[
+    mode = st.radio("How to answer", [AGENTIC, CLASSIC, AUDIT], label_visibility="collapsed", captions=[
         "Chooses its sources, checks its answer, remembers the conversation",
         "One search in the documents, one answer, no memory",
+        "Checks a rule of the contract for every employee it covers",
     ])
     if mode == AGENTIC:
         enabled = [name for name, label in TOOLS.items() if st.checkbox(label, value=True, key=name)]
         if not enabled:
             st.warning("Choose at least one source.")
-    else:
+    elif mode == CLASSIC:
         top_k = st.slider("Top-k", min_value=1, max_value=10, value=4)
 
     st.header("⚙️ Settings")
@@ -225,6 +279,10 @@ with st.sidebar:
 # ─────────────────────────────────────────────────────────────
 st.title("⚖️ LegalMind")
 st.caption("Ask about employment contracts, workplace rights and NexTech's HR data. Answers cite their sources.")
+
+if mode == AUDIT:
+    audit_page(diagnostic)
+    st.stop()
 
 for turn in st.session_state.history:
     with st.chat_message("user"):

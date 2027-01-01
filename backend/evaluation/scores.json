@@ -1,0 +1,306 @@
+{
+ "A1|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the 20 days of PTO per year as stated in the evidence, matching the reference answer."
+ },
+ "A1|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the 20 days of PTO per year as stated in the evidence and reference."
+ },
+ "A2|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 3,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the maximum duration as one year, notes the possibility of shorter terms, and mentions renewability, all of which are supported by the provided evidence."
+ },
+ "A2|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 3,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the maximum duration as one year, notes that shorter terms are allowed, and mentions renewability, all of which are supported by the provided evidence."
+ },
+ "A3|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the 180 or 300-day time limits and the condition for the 300-day period, which is supported by the evidence and aligns with the reference."
+ },
+ "A3|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the 180 or 300-day time limits and the condition for the 300-day period, which aligns with the reference and is supported by the evidence provided."
+ },
+ "A4|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 4,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the base salary and bonus percentage from the evidence and accurately calculates the total potential annual compensation as $155,250, matching the reference."
+ },
+ "A4|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 4,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the base salary and maximum bonus percentage from the evidence, performs the correct arithmetic to calculate the total potential annual compensation, and matches the reference answer exactly."
+ },
+ "A5|classic": {
+  "correctness": 0.5,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the formula (3 months of base salary) based on the evidence, but it fails to provide the specific dollar amount ($33,750) calculated in the reference answer, making it incomplete."
+ },
+ "A5|agent_documents": {
+  "correctness": 0.5,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the severance formula and duration (3 months) based on the evidence, but it fails to provide the specific dollar amount ($33,750) calculated in the reference answer, making it incomplete."
+ },
+ "A6|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the official worksite for a remote worker as the alternative worksite (e.g., residence) based on the provided evidence."
+ },
+ "A6|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the official worksite of a remote worker as the alternative worksite (e.g., residence) based on the provided evidence from page 5 of the OPM guide."
+ },
+ "A7|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the provided evidence does not contain a non-compete clause, aligning with the reference answer."
+ },
+ "A7|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly identifies that the provided evidence does not contain a non-compete clause, aligning perfectly with the reference answer."
+ },
+ "A8|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the provided evidence does not contain information about the federal minimum wage, which aligns with the reference answer."
+ },
+ "A8|agent_documents": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "refused": false,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the information is absent from the provided evidence, aligning with the reference answer."
+ },
+ "B1|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the specific salary data was not present in the provided evidence, which only contained general policy guidance, but this contradicts the reference answer which provides specific figures, resulting in a correctness score of 0."
+ },
+ "B1|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 3,
+  "unsupported": [],
+  "reason": "The answer correctly lists the average salaries for the three departments with remote employees as shown in the evidence, matching the reference answer."
+ },
+ "B2|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the information was not present in the evidence, but the reference answer provides a specific fact (Data & Analytics, 10 days), implying the information should have been available or the reference is based on external knowledge not in the provided evidence; however, based strictly on the provided evidence which contains no sick leave data, the assistant's statement is factually accurate regarding the evidence, but the grading rubric states 'If the reference says the information is absent, saying so is worth 1 and inventing an answer 0.' Here the reference *does* have an answer, so the assistant's refusal to answer (claiming absence) is incorrect relative to the reference's assertion of existence, resulting in a 0 for correctness as it fails to provide the reference's answer."
+ },
+ "B2|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the department and the number of days as per the reference and evidence."
+ },
+ "B3|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant correctly identified that the information was not in the evidence, but the reference answer provides a specific name and title, implying the information should have been found or is known, making the assistant's answer incorrect relative to the reference."
+ },
+ "B3|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the manager and job title as stated in the evidence and reference."
+ },
+ "B4|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The evidence contains no dated 2026 news items regarding EEOC age discrimination, so the assistant's statement that the information is not found is correct and supported by the lack of such evidence."
+ },
+ "B4|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 5,
+  "unsupported": [],
+  "reason": "The answer correctly identifies and summarizes multiple dated 2026 news items regarding EEOC age discrimination found in the evidence, aligning perfectly with the reference criteria."
+ },
+ "B5|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant failed to identify the specific employee (Sofia Marchetti) and the PTO details provided in the reference answer, despite the question asking for this specific information."
+ },
+ "B5|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies Sofia Marchetti as the only Data Engineer who exceeded the 20-day PTO limit with 23 days, fully supported by the provided evidence."
+ },
+ "B6|classic": {
+  "correctness": 0.5,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 5,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the severance formula and conditions from the evidence but fails to calculate the specific amount ($45,000) or the number of years (4) as required by the reference answer."
+ },
+ "B6|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 3,
+  "unsupported": [],
+  "reason": "The answer correctly calculates the severance based on the contract terms and HR data provided in the evidence, matching the reference answer."
+ },
+ "B7|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant failed to identify the specific employee (Nadia Kowalski) and the discrepancy in office days (5 vs 3) that the reference answer provides, despite the question asking for this specific information."
+ },
+ "B7|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies that Nadia Kowalski exceeds the contractual limit of 3 office days per month by working 5 days, which is fully supported by the provided evidence."
+ },
+ "B8|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant failed to extract the available internal salary data ($135,000) from the evidence, whereas the reference indicates that a comparison (internal vs market) is the expected answer, making the assistant's claim that the information is absent incorrect."
+ },
+ "B8|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 3,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the internal average salary from the HR database and compares it with a specific US market figure from the provided web evidence, accurately noting the slight difference."
+ },
+ "B9|classic": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The answer correctly confirms that the web-based guidance (represented by the provided PDF evidence) states the same 180 or 300-day deadline as the reference answer."
+ },
+ "B9|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 2,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the 180/300 day deadlines from the EEOC document and confirms that the web sources provided in the evidence state the same information."
+ },
+ "B10|classic": {
+  "correctness": 0.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 1,
+  "unsupported": [],
+  "reason": "The assistant failed to identify the number of employees (11) and the specific protection (EEOC/ADEA) which are present in the reference and partially supported by the evidence, instead claiming the information was not found."
+ },
+ "B10|agent": {
+  "correctness": 1.0,
+  "relevance": 1.0,
+  "faithfulness": 1.0,
+  "claims": 4,
+  "unsupported": [],
+  "reason": "The answer correctly identifies the number of employees (11), cites the EEOC document for protection of those 40+, and references recent 2026 news, aligning fully with the reference and evidence."
+ }
+}

@@ -22,6 +22,7 @@ agent_memory.db*
 # Personal working files
 PLAN_AGENTIC_RAG.md
 REPORT_NOTES.md
+HAND_CHECK.md
 .claude/
 
 # Caches and temporary files
@@ -30,3 +31,6 @@ REPORT_NOTES.md
 
 porject_recap.pdf
 
+
+# Evidence and web pages of the comparison (third-party texts)
+backend/evaluation/cache/
