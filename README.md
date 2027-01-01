@@ -124,7 +124,8 @@ With Groq's free limits, a question using several sources can wait up to a minut
 | POST | `/ask` | Classic RAG: `question`, `top_k` |
 | DELETE | `/conversations/{thread_id}` | Forget a conversation |
 | GET | `/compliance/rules` | Rules proposed for an audit |
-| POST | `/compliance` | Audit one `rule` |
+| POST | `/compliance` | Audit one `rule`, for an optional `year` |
+| GET | `/compliance/years` | Years with leave data |
 | GET | `/documents` | Indexed documents and pipeline settings |
 | POST | `/upload` | Add a PDF to the index |
 | GET | `/health` | Server status |
@@ -186,7 +187,7 @@ python backend/mcp_client_demo.py
 
 The main agent answers questions; the [compliance agent](backend/agent/compliance.py) audits. For one rule, it finds the clause, writes the SQL that measures it for every employee covered, and gives a verdict per employee. The LLM reads and translates the rule, but **the verdict is computed by the code**, which first checks the quote, the limit and the list of employees.
 
-Use the **Compliance audit** mode of the interface, or `POST /compliance`.
+Use the **Compliance audit** mode of the interface, or `POST /compliance`. Yearly rules are checked on the latest year with leave data (2026 in the sample database), or on the year you choose. In agentic mode, name the year in the question, for example "in 2026".
 
 ---
 

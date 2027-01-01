@@ -58,6 +58,7 @@ class AuditState(TypedDict):
     rule: str
     model: str
     today: str
+    year: int           # calendar year checked by the yearly rules
     search_query: str
     evidence: list[dict]
     plan: Plan | None
@@ -97,7 +98,13 @@ def covered_employees(job_title: str) -> set[str]:
     return {name for (name,) in rows}
 
 
-def verify_plan(plan: Plan, evidence: list[dict]) -> tuple[list[str], dict | None]:
+def leave_years() -> list[int]:
+    """Years with leave data, latest first."""
+    rows = sql.run_query("SELECT DISTINCT CAST(substr(start_date, 1, 4) AS INTEGER) FROM leave_requests")["rows"]
+    return sorted((year for (year,) in rows), reverse=True)
+
+
+def verify_plan(plan: Plan, evidence: list[dict], year: int) -> tuple[list[str], dict | None]:
     """Problems of the plan, and the result of its query when it could run."""
     problems = []
     clause = next((e for e in evidence if e["id"] == plan.clause_id.strip("[] ")), None)
@@ -126,6 +133,8 @@ def verify_plan(plan: Plan, evidence: list[dict]) -> tuple[list[str], dict | Non
         return problems + ["The query must return exactly 2 columns: full_name and value."], result
     if "leave_requests" in result["tables"] and "'approved'" not in plan.sql:
         problems.append("Leave taken means leave_requests.status = 'approved'.")
+    if "leave_requests" in result["tables"] and str(year) not in plan.sql:
+        problems.append(f"The query must count the leave of the year {year}.")
     names = [row[0] for row in result["rows"]]
     expected = covered_employees(plan.job_title)
     if not expected:
@@ -167,7 +176,7 @@ def plan_node(state: AuditState) -> dict:
                     + "\n".join(f"- {p}" for p in state["problems"]) + "\nCorrect it.")
     try:
         message, stats = call_llm(
-            [SystemMessage(COMPLIANCE_PROMPT.format(today=state["today"], database=sql.query_hr_database.description)),
+            [SystemMessage(COMPLIANCE_PROMPT.format(today=state["today"], year=state["year"], database=sql.query_hr_database.description)),
              HumanMessage(COMPLIANCE_REQUEST.format(rule=state["rule"], excerpts=excerpts, feedback=feedback))],
             [], state["model"], json_mode=True)
     except LLMUnavailable as e:
@@ -202,7 +211,7 @@ def plan_node(state: AuditState) -> dict:
 def check_node(state: AuditState) -> dict:
     """Verify the plan, then compare each value with the limit."""
     plan, start = state["plan"], time.perf_counter()
-    problems, result = verify_plan(plan, state["evidence"])
+    problems, result = verify_plan(plan, state["evidence"], state["year"])
     seconds = time.perf_counter() - start
     update = {"metrics": _add(state["metrics"], {"tool_seconds": seconds}), "problems": problems}
     details = {"input": {"sql": plan.sql}, "seconds": round(seconds, 2)}
@@ -256,8 +265,11 @@ def build_audit_graph():
     return graph.compile()
 
 
-def audit_rule(rule: str, model: str = AGENT_MODEL, today: str | None = None) -> dict:
-    """Check one rule. `status` is "checked", "not_checkable", "refused" or "failed"; only "checked" has verdicts."""
+def audit_rule(rule: str, model: str = AGENT_MODEL, today: str | None = None,
+               year: int | None = None) -> dict:
+    """Check one rule. `year` is the year of the yearly rules; by default the latest one with leave data, because
+    the current year has none in its first days and everybody would look compliant.
+    `status` is "checked", "not_checkable", "refused" or "failed"; only "checked" has verdicts."""
     rule, start = rule.strip(), time.perf_counter()
     metrics = Metrics(llm_calls=0, input_tokens=0, output_tokens=0, llm_seconds=0.0,
                       tool_seconds=0.0, wait_seconds=0.0, total_seconds=0.0)
@@ -267,7 +279,7 @@ def audit_rule(rule: str, model: str = AGENT_MODEL, today: str | None = None) ->
         return {**report, "reason": REFUSALS[blocked]}
 
     state = build_audit_graph().invoke(AuditState(
-        rule=rule, model=model, today=today or date.today().isoformat(), search_query=rule, evidence=[], plan=None,
+        rule=rule, model=model, today=today or date.today().isoformat(), year=year or leave_years()[0], search_query=rule, evidence=[], plan=None,
         plans=0, problems=[], trace=[], metrics=metrics, status="", reason="", results=[], doubted=False))
     metrics = state["metrics"]
     metrics["total_seconds"] = time.perf_counter() - start - metrics["wait_seconds"]
@@ -281,5 +293,6 @@ def audit_rule(rule: str, model: str = AGENT_MODEL, today: str | None = None) ->
             "clause": {"document": source["document"], "page": source["page"], "quote": plan.quote},
             "job_title": plan.job_title, "comparison": plan.comparison, "limit": plan.limit, "unit": plan.unit,
             "sql": plan.sql, "results": state["results"],
+            "year": state["year"] if "leave_requests" in plan.sql else None,  # None: the rule is not yearly
         }
     return report

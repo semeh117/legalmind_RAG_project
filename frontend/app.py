@@ -164,7 +164,8 @@ def render_audit(report, diagnostic):
         clause = report["clause"]
         st.markdown(f"📄 **{clause['document']}**, page {clause['page']}: “{safe(clause['quote'])}”")
         sign = {"at_least": "at least", "at_most": "at most", "equal": "exactly"}[report["comparison"]]
-        st.caption(safe(f"Compliant: {sign} {report['limit']:,g} {report['unit']}"))
+        st.caption(safe(f"Compliant: {sign} {report['limit']:,g} {report['unit']}")
+                   + (f" · Year checked: {report['year']}" if report["year"] else ""))
         st.dataframe([{
             "Verdict": "✅ Compliant" if r["compliant"] else "❌ Outside the rule", "Employee": r["employee"],
             "Value": r["value"], "Difference with the limit": r["difference"],
@@ -185,19 +186,21 @@ def audit_page(diagnostic):
                "The verdict is a comparison made by the program, to be confirmed by a person.")
     try:
         rules = requests.get(f"{API_URL}/compliance/rules", timeout=10).json()
+        years = requests.get(f"{API_URL}/compliance/years", timeout=10).json()
     except requests.RequestException:
         st.error("Backend unreachable at " + API_URL)
         return
     with st.form("audit"):
         chosen = [rule for rule in rules if st.checkbox(rule, value=True)]
         other = st.text_input("Another rule (optional)", placeholder="Example: performance bonus")
+        year = st.selectbox("Year checked (leave rules only)", years, help="Years with leave data in the HR database")
         run = st.form_submit_button("⚖️ Run the audit")
     if run:
         st.session_state.audits = []
         for rule in chosen + ([other.strip()] if other.strip() else []):
             with st.spinner(f"Checking: {rule}"):
                 try:
-                    response = requests.post(f"{API_URL}/compliance", json={"rule": rule}, timeout=600)
+                    response = requests.post(f"{API_URL}/compliance", json={"rule": rule, "year": year}, timeout=600)
                     response.raise_for_status()
                     st.session_state.audits.append(response.json())
                 except requests.RequestException as e:

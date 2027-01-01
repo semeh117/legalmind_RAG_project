@@ -12,7 +12,7 @@ from groq import APIError, RateLimitError
 from pydantic import BaseModel, Field
 
 import ingestion
-from agent.compliance import DEFAULT_RULES, audit_rule
+from agent.compliance import DEFAULT_RULES, audit_rule, leave_years
 from agent.graph import run_agent
 from agent.memory import forget
 from embeddings import EMBEDDING_DIM, MODEL_NAME, embed_chunks
@@ -177,6 +177,7 @@ def ask_agent(request: AgentRequest):
 
 class AuditRequest(BaseModel):
     rule: str
+    year: int | None = Field(None, ge=2000, le=2100)  # default: latest year with leave data
 
 
 @app.get("/compliance/rules")
@@ -185,10 +186,16 @@ def compliance_rules():
     return DEFAULT_RULES
 
 
+@app.get("/compliance/years")
+def compliance_years():
+    """Years with leave data, latest first."""
+    return leave_years()
+
+
 @app.post("/compliance")
 def check_compliance(request: AuditRequest):
     """Compliance agent: check one rule for every employee it covers. See `status` and `reason`."""
-    return audit_rule(request.rule)
+    return audit_rule(request.rule, year=request.year)
 
 
 @app.delete("/conversations/{thread_id}", status_code=204)

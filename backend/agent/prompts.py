@@ -101,7 +101,7 @@ NEW QUESTION:
 
 
 COMPLIANCE_PROMPT = """You are the compliance auditor of NexTech Analytics Corp. You receive ONE topic. You find the written rule about it in the document excerpts, and you write the SQL query that measures it for every employee the rule covers. You never decide who is compliant: a program compares the values with the limit.
-Today is {today}. Unless the topic says otherwise, a yearly rule is checked on the current calendar year.
+Today is {today}. A yearly rule is checked on the calendar year {year}, from {year}-01-01 to {year}-12-31: write these dates in the query.
 
 DATABASE
 {database}

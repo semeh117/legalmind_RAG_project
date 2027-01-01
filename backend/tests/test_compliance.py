@@ -97,6 +97,29 @@ def test_wrong_plan_is_refused_then_corrected(script, change, message):
     assert violations(report) == [("Sofia Marchetti", 23, 3)] and report["metrics"]["llm_calls"] == 2
 
 
+def test_new_year_does_not_hide_the_violations(script):
+    """On January 1, the current year has no leave yet: the audit stays on the latest year with data."""
+    script(PTO)
+    report = audit_rule("PTO", today="2027-01-01")
+    assert report["year"] == 2026 and violations(report) == [("Sofia Marchetti", 23, 3)]
+
+
+def test_query_on_another_year_is_refused(script):
+    calls = script({**PTO, "sql": PTO_SQL.replace("2026", "2027")}, PTO)
+    assert violations(audit_rule("PTO", today="2027-01-01")) == [("Sofia Marchetti", 23, 3)] and "year 2026" in calls[1]
+
+
+def test_year_can_be_chosen(script):
+    script({**PTO, "sql": PTO_SQL.replace("2026", "2025")})
+    report = audit_rule("PTO", year=2025)
+    assert report["year"] == 2025 and violations(report) == []
+
+
+def test_rule_that_is_not_yearly_has_no_year(script):
+    script(SALARY)
+    assert audit_rule("salary")["year"] is None
+
+
 def test_gives_up_without_verdict(script):
     calls = script({**PTO, "limit": 25})
     report = audit_rule("PTO")
